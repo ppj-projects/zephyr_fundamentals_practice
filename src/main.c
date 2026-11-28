@@ -71,12 +71,12 @@ static const struct gpio_dt_spec temp_change_led = GPIO_DT_SPEC_GET(LED0_NODE, g
 #define BUTTON_NODE DT_ALIAS(sw0)
 static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(BUTTON_NODE, gpios);
 
-// Communication_interfaces
-// Interfaces for communicating over I2C
+// Communication interfaces
+// Interface for communicating over I2C
 #define I2C_NODE DT_ALIAS(tempsensor)
-static const struct i2c_dt_spec temp_sens_intf = I2C_DT_SPEC_GET(I2C_NODE, i2c);
+static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(I2C_NODE, i2c)
 
-// Interfaces for communicating over UART
+// Interface for communicating over UART
 #define UART_NODE DT_NODELABEL(uart21)
 static const struct device* temperature_console_interface = DEVICE_DT_GET(UART_NODE);
 
@@ -194,9 +194,9 @@ static int32_t bme280_fixup_raw_temp(struct bme280_compensation_data *data, int3
 int init_bme280(void)
 {
 	// Check if I2C bus is ready
-	if(!device_is_ready(temp_sens_intf.bus))
+	if(!device_is_ready(temperature_sensor_interface.bus))
 	{
-		LOG_ERR("I2c bus %s is not ready!\n\r", temp_sens_intf.bus->name);
+		LOG_ERR("I2c bus %s is not ready!\n\r", temperature_sensor_interface.bus->name);
 		return -1;
 	}
 
@@ -204,7 +204,7 @@ int init_bme280(void)
 	uint8_t bme280_id = 0;
 	uint8_t bme280_id_reg[] = {ID_REG};
 
-	int ret = i2c_write_read_dt(&temp_sens_intf, bme280_id_reg, sizeof(bme280_id_reg), &bme280_id, sizeof(bme280_id));
+	int ret = i2c_write_read_dt(&temperature_sensor_interface, bme280_id_reg, sizeof(bme280_id_reg), &bme280_id, sizeof(bme280_id));
 
 	if(ret != 0)
 	{
@@ -218,14 +218,14 @@ int init_bme280(void)
 	}
 	
 	// Get calibration values
-	bme280_get_compensation_data(&temp_sens_intf, &bme_comp_data);
+	bme280_get_compensation_data(&temperature_sensor_interface, &bme_comp_data);
 
 	// Reduce noise. Set temperature and pressure data to oversampling x8
 	// Change from default sleep mode to normal mode for continuous readings
 	uint8_t sensor_config[] = {CTRLMEAS_REG, 
 		(SENSOR_CONFIG_TEMP_OVERSAMP_8 | SENSOR_CONFIG_PRESS_OVERSAMP_8 | SENSOR_CONFIG_NORMAL_MODE)};
 
-	ret = i2c_write_dt(&temp_sens_intf, sensor_config, sizeof(sensor_config));
+	ret = i2c_write_dt(&temperature_sensor_interface, sensor_config, sizeof(sensor_config));
 
 	if (ret != 0) {
 		LOG_ERR("Failed to write register %x \n", sensor_config[0]);
@@ -273,14 +273,7 @@ int main(void)
 {
 	int ret = 0;
 
-	// Initialize BME280
-	ret = init_bme280();
-	if(ret != 0)
-	{
-		LOG_ERR("Failed to initialize bme280\n");
-		return ret;
-	}
-
+	// Initialize the UART console interface
 	if(!device_is_ready(temperature_console_interface))
 	{
 		LOG_ERR("Failed to initialize UART console\n");
@@ -300,6 +293,14 @@ int main(void)
 	{
 		LOG_ERR("Failed to transmit message to UART console\n");
 		return -1;
+	}
+
+	// Initialize the I2C temp sensor interface and BME280
+	ret = init_bme280();
+	if(ret != 0)
+	{
+		LOG_ERR("Failed to initialize bme280\n");
+		return ret;
 	}
 	
 	return 0;
