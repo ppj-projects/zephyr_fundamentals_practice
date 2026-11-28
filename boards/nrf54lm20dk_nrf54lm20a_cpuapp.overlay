@@ -42,3 +42,33 @@
 	};
 
  };
+
+ /* Devicetree overlay entry for I2C peripheral and I2C device */
+ &i2c24 {
+	pinctrl-0 = <&i2c24_default>;
+	pinctrl-1 = <&i2c24_sleep>;
+	pinctrl-names = "default", "sleep";
+	status = "okay";
+
+	tempsensor: tempsensor@77 {
+		compatible = "i2c-device";
+		reg = <0x77>;
+		status = "okay";
+	};
+ };
+
+ &pinctrl {
+	/omit-if-no-ref/ i2c24_default: i2c24_default {
+		group {
+			psels = <NRF_PSEL(TWIM_SCL, 3, 1)>,
+				<NRF_PSEL(TWIM_SDA, 3, 2)>;
+		};
+	};
+
+	/omit-if-no-ref/ i2c24_sleep: i2c24_sleep {
+		group {
+			psels = <NRF_PSEL(TWIM_SCL, 3, 1)>,
+				<NRF_PSEL(TWIM_SDA, 3, 2)>;
+		};
+	};
+ };
