@@ -77,14 +77,14 @@ static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(BUTTON_NOD
 static const struct i2c_dt_spec temp_sens_intf = I2C_DT_SPEC_GET(I2C_NODE, i2c);
 
 // Interfaces for communicating over UART
-#define UART_NODE DT_NODELABEL(uart20)
-static const struct device *temp_avg_console_intf = DEVICE_DT_GET(UART_NODE);
+#define UART_NODE DT_NODELABEL(uart21)
+static const struct device* temperature_console_interface = DEVICE_DT_GET(UART_NODE);
 
 // Interrupt for pausing temp sensor reading
 static struct gpio_callback temp_pause_read_cb_data;
 
 // UART event handler for writing to the console
-static void temp_avg_console_uart_cb(const struct *dev, struct uart_event *evt, void *user_data)
+static void temperature_uart_console_cb(const struct *dev, struct uart_event *evt, void *user_data)
 {
 	switch(evt->type)
 	{
@@ -279,6 +279,27 @@ int main(void)
 	{
 		LOG_ERR("Failed to initialize bme280\n");
 		return ret;
+	}
+
+	if(!device_is_ready(temperature_console_interface))
+	{
+		LOG_ERR("Failed to initialize UART console\n");
+		return -1;
+	}
+
+	ret = uart_callback_set(temperature_console_interface, temperature_uart_console_cb, NULL);
+	if(ret)
+	{
+		LOG_ERR("Failed to register UART console callback\n");
+		return -1;
+	}
+
+	uint8_t tx_buf[] = {"UART callback attachment successful\n\r"};
+	ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US)
+	if(ret)
+	{
+		LOG_ERR("Failed to transmit message to UART console\n");
+		return -1;
 	}
 	
 	return 0;
