@@ -315,6 +315,40 @@ int main(void)
 		LOG_ERR("Failed to initialize bme280\n");
 		return ret;
 	}
+
+	if(!gpio_is_ready_dt(temp_change_led.port))
+	{
+		LOG_ERR("Failed to initialize the LED\n");
+		return -1;
+	}
+
+	ret = gpio_pin_configure_dt(&temp_change_led, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to configure LED GPIO to output\n");
+		return -1;
+	}
+
+	if(!gpio_is_read_dt(pause_read_button.port))
+	{
+		LOG_ERR("Failed to initialize the button\n");
+		return -1;
+	}
+
+	ret = gpio_pin_configure_dt(&pause_read_button, GPIO_INPUT);
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to configure button GPIO to input\n");
+		return -1;
+	}
+
+	gpio_pin_interrupt_configure_dt(&pause_read_button, GPIO_INT_EDGE_TO_ACTIVE);
+
+	gpio_init_callback(&temperature_pause_cb_data, temperature_pause_cb, BIT(pause_read_button.pin));
+
+	gpio_add_callback(pause_read_button.port, &temperature_pause_cb_data);
+
+
 	
 	return 0;
 }
