@@ -2,6 +2,16 @@
  * You can also visit the nRF DeviceTree extension documentation at https://docs.nordicsemi.com/bundle/nrf-connect-vscode/page/guides/ncs_configure_app.html#devicetree-support-in-the-extension
  */
 
+ // Creating new aliases for this project
+ / {
+	aliases {
+		temp-notif-led = &led3;
+		temp-read-pause-button = &button3;
+		console-uart = &uart21;
+		temp-sensor = &tempsensor;
+	};
+ };
+
  /* Devicetree Overlay entry for UART console */
  /* Disable 20 that's attached to the debug console by default */
  &uart20 {
