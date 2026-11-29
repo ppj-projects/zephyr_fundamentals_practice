@@ -54,11 +54,14 @@ static uint32_t temp_data_index = TEMP_DATA_QUEUE_MIN;
 
 // Keep track of old and new temperature averages. This will simply keep track of whether there
 // was a difference or not. For now. I guess
-static bool old_temp_avg = false;
-static bool new_temp_avg = false;
+static uint32_t old_temp_avg = 0;
+static uint32_t new_temp_avg = 0;
 
 // Flag for allowing the LED to be set. Thread sets it to false until it's ready again
 static bool temp_avg_led_ready = true;
+
+// Flag to pausing and resuming reading the temperature (temporary)
+static bool temp_read_resume = true;
 
 // LED used as an indicator for temperature change. When the average from the old and new changes
 // by some amount, then the user will be told via LED
@@ -81,7 +84,17 @@ static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(T
 static const struct device* temperature_console_interface = DEVICE_DT_GET(CONSOLE_UART);
 
 // Interrupt for pausing temp sensor reading
-static struct gpio_callback temp_pause_read_cb_data;
+static struct gpio_callback temperature_pause_cb_data;
+
+// Temperature pause callback
+// Toggles reading the temperature. Press to pause. Press again to resume
+// For now I'll use a flag to pause the reading. Later I'll update this function so function so that
+// It pauses the temp reading thread, and works on both high and low edges for a press-hold and 
+// release action
+void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
+{
+	temp_read_resume = !temp_read_resume;
+}
 
 // UART event handler for writing to the console
 static void temperature_uart_console_cb(const struct *dev, struct uart_event *evt, void *user_data)
