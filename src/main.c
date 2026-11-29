@@ -64,21 +64,21 @@ static bool temp_avg_led_ready = true;
 // by some amount, then the user will be told via LED
 
 // LED node identifier
-#define LED0_NODE DT_ALIAS(led0)
-static const struct gpio_dt_spec temp_change_led = GPIO_DT_SPEC_GET(LED0_NODE, gpios);
+#define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
+static const struct gpio_dt_spec temp_change_led = GPIO_DT_SPEC_GET(TEMP_NOTIF_LED, gpios);
 
 // Button node identifier
-#define BUTTON_NODE DT_ALIAS(sw0)
-static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(BUTTON_NODE, gpios);
+#define TEMP_PAUSE_BUTTON DT_ALIAS(temp-pause-button)
+static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(TEMP_PAUSE_BUTTON, gpios);
 
 // Communication interfaces
 // Interface for communicating over I2C
-#define I2C_NODE DT_ALIAS(tempsensor)
-static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(I2C_NODE, i2c)
+#define TEMP_SENSOR DT_ALIAS(temp-sensor)
+static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(TEMP_SENSOR, i2c)
 
 // Interface for communicating over UART
-#define UART_NODE DT_NODELABEL(uart21)
-static const struct device* temperature_console_interface = DEVICE_DT_GET(UART_NODE);
+#define CONSOLE_UART DT_ALIAS(console-uart)
+static const struct device* temperature_console_interface = DEVICE_DT_GET(CONSOLE_UART);
 
 // Interrupt for pausing temp sensor reading
 static struct gpio_callback temp_pause_read_cb_data;

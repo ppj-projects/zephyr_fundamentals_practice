@@ -6,7 +6,7 @@
  / {
 	aliases {
 		temp-notif-led = &led3;
-		temp-read-pause-button = &button3;
+		temp-pause-button = &button3;
 		console-uart = &uart21;
 		temp-sensor = &tempsensor;
 	};
