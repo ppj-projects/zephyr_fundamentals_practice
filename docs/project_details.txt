@@ -1,0 +1,23 @@
+This application will read the temperature and notify the user of changes via LED notification and a console print. The temperature change will be measured using a moving average and threshold temperature values. A threshold of +- 0.5F will be used to determine if the temperature has changed.
+
+Users will be notified of changes via LED. The LED will stay on for 2 seconds and turn back off if the temperature doesn't change. The user will also be notified via console print that the temperature has changed. Zephyr's asynchronous UART API will be used for the console writes. 
+
+Four separate threads will perform separate tasks- a temperature reading task will read the raw data from the MPU280 and place corrected values into a temperature value FIFO of size 10; a temperature averaging task will find the moving average of the temperature; the temperature led thread will notify the user that a temperature change has happened; and a console thread will notify the user over console.
+
+There will be two periodic threads - the temperature reading thread and the temperature averaging thread. In order to keep the application response time sufficiently fast enough for viewers to catch a change in a meaningful amount of time, the periods of these threads will be set to 100ms. This should be quick enough for users to see a change in less than a second. For the first second the temperature reading thread will fill up the temperature FIFO. This is mostly for convenience. The temperature reading thread will block the temperature averaging thread until this event occurs. 
+
+There will be two aperiodic/event threads - the LED notification thread and the console thread. These two threads will react to the temperature change. When the temperature averaging thread detects a change that exceeds the +- 0.5F threshold, it will signal the led and console thread to execute. Upon completion, it will block until the event occurs again.
+
+A logic analyzer was used to profile the threads to find their execution time. They are as follow:
+temp read @ 100ms
+ execution time - 760us, 0.75% duty cycle
+temp led @ 100ms
+ execution time - 1us, 0.00% duty cycle
+temp_avg @ 100ms
+ execution time - 440ns, 0.00% duty cycle
+Console @ 100ms
+ execution time - 20us, 0.02% duty cycle
+
+The execution time of each is sufficiently small within the 100ms period to execute.
+
+Time slicing of 100ms will be enabled. The temperature reading thread will have the highest priority, followed by the temperature averaging thread. The console thread will have the lowest priority.
