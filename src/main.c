@@ -19,10 +19,10 @@ LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INFO);
 // Threads for handling reading the temp, averaging, setting led, and writing to console
 #define STACK_SIZE 1024
 
-#define TEMP_READ_THREAD_PRI 2
+#define TEMP_READ_THREAD_PRI 1
 #define TEMP_AVG_THREAD_PRI 2
-#define TEMP_AVG_LED_THREAD_PRI 1
-#define TEMP_AVG_CONSOLE_THREAD_PRI 1
+#define TEMP_AVG_LED_THREAD_PRI 3
+#define TEMP_AVG_CONSOLE_THREAD_PRI 4
 
 // Thread fun forward declarations
 void temp_read_thread_cb(void);
