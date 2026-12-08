@@ -282,22 +282,20 @@ void temp_read_thread_cb(void)
 	}
 }
 
-int main(void)
+int init_uart_console(void)
 {
 	int ret = 0;
-
-	// Initialize the UART console interface
 	ret = device_is_ready(temperature_console_interface);
 	if(!ret)
 	{
-		LOG_ERR("Failed to initialize UART console\n");
+		LOG_ERR("Failed to initialize UART\n");
 		return -1;
 	}
 
 	ret = uart_callback_set(temperature_console_interface, temperature_uart_console_cb, NULL);
 	if(ret)
 	{
-		LOG_ERR("Failed to register UART console callback\n");
+		LOG_ERR("Failed to register UART callback\n");
 		return -1;
 	}
 
@@ -305,45 +303,49 @@ int main(void)
 	ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US)
 	if(ret < 0)
 	{
-		LOG_ERR("Failed to transmit message to UART console\n");
+		LOG_ERR("Failed to transmit message to UART\n");
 		return -1;
 	}
 
-	// Initialize the I2C temp sensor interface and BME280
-	ret = init_bme280();
-	if(ret != 0)
-	{
-		LOG_ERR("Failed to initialize bme280\n");
-		return ret;
-	}
+	return ret;
+}
 
-	// Initialize the temperature change led
+int init_temp_change_led(void)
+{
+	int ret = 0;
+
 	ret = gpio_is_ready_dt(temp_change_led.port);
 	if(!ret)
 	{
-		LOG_ERR("Failed to initialize the LED\n");
+		LOG_ERR("Failed to initialize the GPIO\n");
 		return -1;
 	}
 
 	ret = gpio_pin_configure_dt(&temp_change_led, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
 	if(ret < 0)
 	{
-		LOG_ERR("Failed to configure LED GPIO to output\n");
+		LOG_ERR("Failed to configure GPIO to output\n");
 		return -1;
 	}
 
-	// Initialize the pause button
+	return ret;
+}
+
+int init_temp_pause_button(void)
+{
+	int ret = 0;
+
 	ret = gpio_is_ready_dt(pause_read_button.port);
 	if(!ret)
 	{
-		LOG_ERR("Failed to initialize the button\n");
+		LOG_ERR("Failed to initialize the GPIO\n");
 		return -1;
 	}
 
 	ret = gpio_pin_configure_dt(&pause_read_button, GPIO_INPUT);
 	if(ret < 0)
 	{
-		LOG_ERR("Failed to configure button GPIO to input\n");
+		LOG_ERR("Failed to configure GPIO to input\n");
 		return -1;
 	}
 
@@ -360,6 +362,45 @@ int main(void)
 	if(ret < 0)
 	{
 		LOG_ERR("Failed to add the button ISR callback\r\n");
+		return -1;
+	}
+
+	return ret;
+}
+
+int main(void)
+{
+	int ret = 0;
+
+	// Initialize the I2C temp sensor interface and BME280
+	ret = init_bme280();
+	if(ret != 0)
+	{
+		LOG_ERR("Failed to initialize temperature sensor\n");
+		return ret;
+	}
+
+	// Initialize the temperature change led
+	ret = init_temp_change_led();
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to initialize LED\r\n");
+		return -1;
+	}
+
+	// Initialize the pause button
+	ret = init_temp_pause_button();
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to initialize button\r\n");
+		return -1;
+	}
+
+	// Initialize the UART console interface
+	ret = init_uart_console();
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to initialize console\r\n");
 		return -1;
 	}
 
