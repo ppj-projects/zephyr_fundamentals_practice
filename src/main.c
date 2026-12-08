@@ -24,7 +24,7 @@ LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INFO);
 #define TEMP_AVG_LED_THREAD_PRI 3
 #define TEMP_AVG_CONSOLE_THREAD_PRI 4
 
-// Thread fun forward declarations
+// Thread callback forward declarations
 void temp_read_thread_cb(void);
 void temp_avg_thread_cb(void);
 void temp_avg_led_thread_cb(void);
@@ -45,12 +45,63 @@ K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1,);
 K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
 
-// Queue to temperature data. The index will wrap around
+// Queue for temperature data. The index will wrap around
 #define TEMP_DATA_QUEUE_MAX 10
 #define TEMP_DATA_QUEUE_MIN 0
 #define TEMP_DIFF_PN_THRESHOLD 0.5
 static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
 static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
+
+// Thread callbacks
+void temp_read_thread_cb(void)
+{
+	int ret = 0;
+	uint8_t raw_temperature_value[3] = {0};
+
+	while (1) 
+	{
+		// Grab the raw temperature data and order the bytes
+		ret = i2c_burst_read_dt(&temp_sens_intf, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
+
+		if (ret != 0) {
+			LOG_WARN("Failed to read register %x \n", TEMPMSB_REG);
+			k_msleep(SLEEP_TIME_MS);
+			continue;
+		}
+
+		// Add the raw temperature data to the queue and fix the index
+		temp_data_queue[temp_data_index % TEMP_DATA_QUEUE_MAX] = (raw_temperature_value[0] << 12) | (raw_temperature_value[1] << 4) | ((raw_temperature_value[2] >> 4) & 0x0F);
+		
+		if(temp_data_index >= (sizeof(temp_data_index) -1 ))
+		{
+			temp_data_index = TEMP_DATA_QUEUE_MIN;
+		}
+		else
+		{
+			temp_data_index++;
+		}
+
+		k_msleep(SLEEP_TIME_MS);
+	}
+}
+
+void temp_avg_thread_cb(void)
+{
+	uint32_t compensated_temperature = 0;
+	double temperature_fahrenheit = 0;
+
+	while(1)
+	{
+		// Fixup the raw data using calibration values. Convert to celcius and farenheit
+		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, combined_temperature_value);
+		temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
+
+		k_msleep(SLEEP_TIME_MS);
+	}
+}
+
+void temp_avg_led_thread_cb(void);
+void temp_avg_console_thread_cb(void);
 
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
@@ -186,7 +237,7 @@ static int32_t bme280_fixup_raw_temp(struct bme280_compensation_data *data, int3
 	return ((var1 + var2) * 5 + 128) >> 8;
 }
 
-// Initializes the BME280
+// Init functions
 int init_bme280(void)
 {
 	// Check if I2C bus is ready
@@ -229,40 +280,6 @@ int init_bme280(void)
 	}
 
 	return 0;
-}
-
-void temp_read_thread_cb(void)
-{
-	int ret = 0;
-	uint8_t raw_temperature_value[3] = {0};
-	uint32_t combined_temperature_value = 0;
-	uint32_t compensated_temperature = 0;
-	float temperature_celsius = 0;
-	double temperature_fahrenheit = 0;
-
-	while (1) 
-	{
-		// Grab the raw temperature data and order the bytes
-		ret = i2c_burst_read_dt(&temp_sens_intf, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
-
-		if (ret != 0) {
-			LOG_WARN("Failed to read register %x \n", TEMPMSB_REG);
-			k_msleep(SLEEP_TIME_MS);
-			continue;
-		}
-		combined_temperature_value = (raw_temperature_value[0] << 12) | (raw_temperature_value[1] << 4) | ((raw_temperature_value[2] >> 4) & 0x0F);
-
-		// Fixup the raw data using calibration values. Convert to celcius and farenheit
-		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, combined_temperature_value);
-		temperature_celsius = (float)compensated_temperature / 100.0f;
-		temperature_fahrenheit = (double)temperature_celsius * 1.8 + 32;
-
-		// Print reading to console
-		//LOG_INF("Temperature in Celsius : %8.2f C\n", (double)temperature_celsius);
-		//LOG_INF("Temperature in Fahrenheit : %.2f F\n", temperature_fahrenheit);
-
-		k_msleep(SLEEP_TIME_MS);
-	}
 }
 
 int init_uart_console(void)
