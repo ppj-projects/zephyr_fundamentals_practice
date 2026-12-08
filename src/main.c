@@ -287,7 +287,8 @@ int main(void)
 	int ret = 0;
 
 	// Initialize the UART console interface
-	if(!device_is_ready(temperature_console_interface))
+	ret = device_is_ready(temperature_console_interface);
+	if(!ret)
 	{
 		LOG_ERR("Failed to initialize UART console\n");
 		return -1;
@@ -302,7 +303,7 @@ int main(void)
 
 	uint8_t tx_buf[] = {"UART callback attachment successful\n\r"};
 	ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US)
-	if(ret)
+	if(ret < 0)
 	{
 		LOG_ERR("Failed to transmit message to UART console\n");
 		return -1;
@@ -316,7 +317,9 @@ int main(void)
 		return ret;
 	}
 
-	if(!gpio_is_ready_dt(temp_change_led.port))
+	// Initialize the temperature change led
+	ret = gpio_is_ready_dt(temp_change_led.port);
+	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the LED\n");
 		return -1;
@@ -329,7 +332,9 @@ int main(void)
 		return -1;
 	}
 
-	if(!gpio_is_read_dt(pause_read_button.port))
+	// Initialize the pause button
+	ret = gpio_is_ready_dt(pause_read_button.port);
+	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the button\n");
 		return -1;
@@ -342,13 +347,21 @@ int main(void)
 		return -1;
 	}
 
-	gpio_pin_interrupt_configure_dt(&pause_read_button, GPIO_INT_EDGE_TO_ACTIVE);
+	ret = gpio_pin_interrupt_configure_dt(&pause_read_button, GPIO_INT_EDGE_TO_ACTIVE);
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to set the button interrupt\r\n");
+		return -1;
+	}
 
 	gpio_init_callback(&temperature_pause_cb_data, temperature_pause_cb, BIT(pause_read_button.pin));
 
-	gpio_add_callback(pause_read_button.port, &temperature_pause_cb_data);
+	ret = gpio_add_callback(pause_read_button.port, &temperature_pause_cb_data);
+	if(ret < 0)
+	{
+		LOG_ERR("Failed to add the button ISR callback\r\n");
+		return -1;
+	}
 
-
-	
 	return 0;
 }
