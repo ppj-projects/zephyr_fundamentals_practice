@@ -40,31 +40,17 @@ K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb,
 					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, 0);
 
 // Blocking semaphores
-K_SEM_DEFINE(temp_data_read_sem, 0, 1);
-K_SEM_DEFINE(temp_data_write_sem, 1, 1);
+K_SEM_DEFINE(temp_read_block_sem, 1, 1);
+K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1,);
 K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
 
 // Queue to temperature data. The index will wrap around
 #define TEMP_DATA_QUEUE_MAX 10
 #define TEMP_DATA_QUEUE_MIN 0
+#define TEMP_DIFF_PN_THRESHOLD 0.5
 static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
-// This index needs to wrap around the queue. We write over old entries. 
-static uint32_t temp_data_index = TEMP_DATA_QUEUE_MIN;
-
-// Keep track of old and new temperature averages. This will simply keep track of whether there
-// was a difference or not. For now. I guess
-static uint32_t old_temp_avg = 0;
-static uint32_t new_temp_avg = 0;
-
-// Flag for allowing the LED to be set. Thread sets it to false until it's ready again
-static bool temp_avg_led_ready = true;
-
-// Flag to pausing and resuming reading the temperature (temporary)
-static bool temp_read_resume = true;
-
-// LED used as an indicator for temperature change. When the average from the old and new changes
-// by some amount, then the user will be told via LED
+static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
 
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
@@ -88,9 +74,6 @@ static struct gpio_callback temperature_pause_cb_data;
 
 // Temperature pause callback
 // Toggles reading the temperature. Press to pause. Press again to resume
-// For now I'll use a flag to pause the reading. Later I'll update this function so function so that
-// It pauses the temp reading thread, and works on both high and low edges for a press-hold and 
-// release action
 void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
 {
 	temp_read_resume = !temp_read_resume;
