@@ -5,6 +5,7 @@
  */
 
 #include <stdio.h>
+#include <math.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
@@ -87,21 +88,63 @@ void temp_read_thread_cb(void)
 
 void temp_avg_thread_cb(void)
 {
+	uint32_t moving_average_raw_temp = 0;
 	uint32_t compensated_temperature = 0;
-	double temperature_fahrenheit = 0;
+	double old_temperature_fahrenheit = 0;
+	double new_temperature_fahrenheit = 0;
 
 	while(1)
 	{
-		// Fixup the raw data using calibration values. Convert to celcius and farenheit
-		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, combined_temperature_value);
-		temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
+		old_temperature_fahrenheit = new_temperature_fahrenheit;
+
+		// Find moving average
+		for( uint8_t temp_index = 0; temp_index < TEMP_DATA_QUEUE_MAX; temp_index++)
+		{
+			moving_average_raw_temp += temp_data_queue[temp_index];
+		}
+		moving_average_raw_temp /= TEMP_DATA_QUEUE_MAX;
+
+
+		// Fixup the raw data using calibration values. Convert to farenheit
+		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, moving_average_raw_temp);
+		new_temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
+
+		// Find the difference and check the threshold.
+		if(fabs(new_temperature_fahrenheit - old_temperature_fahrenheit) >= TEMP_DIFF_PN_THRESHOLD)
+		{
+			// Notify other threads
+		}
 
 		k_msleep(SLEEP_TIME_MS);
 	}
 }
 
-void temp_avg_led_thread_cb(void);
-void temp_avg_console_thread_cb(void);
+void temp_avg_led_thread_cb(void)
+{
+	while(1)
+	{
+		gpio_pin_set_dt(&temp_change_led, 1);
+
+		k_msleep(2000);
+
+		gpio_pin_set_dt(&temp_change_led, 0);
+	}
+}
+
+void temp_avg_console_thread_cb(void)
+{
+	int ret = 0;
+	char temp_change_msg[] = {"The temperature has changed!\r\n"};
+
+	while(1)
+	{
+		ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US);
+		if(ret < 0)
+		{
+			LOG_ERR("Failed to transmit message to UART\r\n");
+		}
+	}
+}
 
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
