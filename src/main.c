@@ -41,7 +41,7 @@ K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb,
 					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, 0);
 
 // Blocking semaphores
-K_SEM_DEFINE(temp_read_block_sem, 1, 1);
+K_SEM_DEFINE(temp_read_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1,);
 K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
@@ -61,6 +61,12 @@ void temp_read_thread_cb(void)
 
 	while (1) 
 	{
+		// Pause button has been pressed. Block until the thread can resume
+		if(!temp_read_resume)
+		{
+			k_sem_take(temp_read_block_sem, K_FOREVER);
+		}
+
 		// Grab the raw temperature data and order the bytes
 		ret = i2c_burst_read_dt(&temp_sens_intf, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
 
@@ -183,8 +189,15 @@ static struct gpio_callback temperature_pause_cb_data;
 
 // Temperature pause callback
 // Toggles reading the temperature. Press to pause. Press again to resume
+static bool temp_read_resume = true;
+
 void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
 {
+	// Signal the reading thread to resume
+	if(temp_read_resume)
+	{
+		k_sem_give(&temp_read_block_sem);
+	}
 	temp_read_resume = !temp_read_resume;
 }
 
