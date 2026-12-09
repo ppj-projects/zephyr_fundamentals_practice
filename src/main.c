@@ -76,6 +76,10 @@ void temp_read_thread_cb(void)
 		if(temp_data_index >= (sizeof(temp_data_index) -1 ))
 		{
 			temp_data_index = TEMP_DATA_QUEUE_MIN;
+
+			// Signal the averaging thread to start running
+			// This just has to happen once. 
+			k_sem_give(&temp_avg_block_sem);
 		}
 		else
 		{
@@ -92,6 +96,9 @@ void temp_avg_thread_cb(void)
 	uint32_t compensated_temperature = 0;
 	double old_temperature_fahrenheit = 0;
 	double new_temperature_fahrenheit = 0;
+
+	// Block until signaled by temp_read_thread_cb()
+	k_sem_take(&temp_avg_block_sem, K_FOREVER);
 
 	while(1)
 	{
@@ -112,7 +119,9 @@ void temp_avg_thread_cb(void)
 		// Find the difference and check the threshold.
 		if(fabs(new_temperature_fahrenheit - old_temperature_fahrenheit) >= TEMP_DIFF_PN_THRESHOLD)
 		{
-			// Notify other threads
+			// There was a temperature change. Signal threads to run
+			k_sem_give(&temp_avg_led_block_sem);
+			k_sem_give(&temp_avg_console_block_sem);
 		}
 
 		k_msleep(SLEEP_TIME_MS);
@@ -123,6 +132,9 @@ void temp_avg_led_thread_cb(void)
 {
 	while(1)
 	{
+		// Block until signaled by temp_avg_thread_cb()
+		k_sem_take(&temp_avg_led_block_sem, K_FOREVER);
+
 		gpio_pin_set_dt(&temp_change_led, 1);
 
 		k_msleep(2000);
@@ -138,6 +150,9 @@ void temp_avg_console_thread_cb(void)
 
 	while(1)
 	{
+		// Block until signaled by temp_avg_thread_cb()
+		k_sem_take(&temp_avg_console_block_sem, K_FOREVER);
+
 		ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US);
 		if(ret < 0)
 		{
