@@ -15,157 +15,31 @@
 #include <zephyr/logging/log.h>
 
 // Register for logging
-LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INFO);
+LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INF);
 
-// Threads for handling reading the temp, averaging, setting led, and writing to console
-#define STACK_SIZE 1024
+// Borrowed from previous lessons 
+// BME280 I2C device addresses and register offsets
+#define CTRLMEAS_REG 	0xF4
+#define CALIB00_REG  	0x88
+#define ID_REG			0xD0
+#define TEMPMSB_REG		0xFA
 
-#define TEMP_READ_THREAD_PRI 1
-#define TEMP_AVG_THREAD_PRI 2
-#define TEMP_AVG_LED_THREAD_PRI 3
-#define TEMP_AVG_CONSOLE_THREAD_PRI 4
+// BME280 constants
+#define CHIP_ID  0x60
+//#define SENSOR_CONFIG_VALUE 0x93
+#define SENSOR_CONFIG_TEMP_OVERSAMP_8 0b100'000'00
+#define SENSOR_CONFIG_PRESS_OVERSAMP_8 0b000'100'00
+#define SENSOR_CONFIG_NORMAL_MODE 0b000'000'11
 
-// Thread callback forward declarations
-void temp_read_thread_cb(void);
-void temp_avg_thread_cb(void);
-void temp_avg_led_thread_cb(void);
-void temp_avg_console_thread_cb(void);
-
-K_THREAD_DEFINE(temp_read_thread, STACK_SIZE, temp_read_thread_cb, 
-					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_thread, STACK_SIZE, temp_avg_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_led_thread, STACK_SIZE, temp_avg_led_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, 0);
-
-// Blocking semaphores
-K_SEM_DEFINE(temp_read_block_sem, 0, 1);
-K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
-K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1,);
-K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
-
-// Queue for temperature data. The index will wrap around
-#define TEMP_DATA_QUEUE_MAX 10
-#define TEMP_DATA_QUEUE_MIN 0
-#define TEMP_DIFF_PN_THRESHOLD 0.5
-static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
-static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
-
-// Thread callbacks
-void temp_read_thread_cb(void)
+// Compensation values for obtaining true values
+// These are fixed in NVM at production time
+// Unsigned, signed, signed
+struct bme280_compensation_data 
 {
-	int ret = 0;
-	uint8_t raw_temperature_value[3] = {0};
-
-	while (1) 
-	{
-		// Pause button has been pressed. Block until the thread can resume
-		if(!temp_read_resume)
-		{
-			k_sem_take(temp_read_block_sem, K_FOREVER);
-		}
-
-		// Grab the raw temperature data and order the bytes
-		ret = i2c_burst_read_dt(&temp_sens_intf, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
-
-		if (ret != 0) {
-			LOG_WARN("Failed to read register %x \n", TEMPMSB_REG);
-			k_msleep(SLEEP_TIME_MS);
-			continue;
-		}
-
-		// Add the raw temperature data to the queue and fix the index
-		temp_data_queue[temp_data_index % TEMP_DATA_QUEUE_MAX] = (raw_temperature_value[0] << 12) | (raw_temperature_value[1] << 4) | ((raw_temperature_value[2] >> 4) & 0x0F);
-		
-		if(temp_data_index >= (sizeof(temp_data_index) -1 ))
-		{
-			temp_data_index = TEMP_DATA_QUEUE_MIN;
-
-			// Signal the averaging thread to start running
-			// This just has to happen once. 
-			k_sem_give(&temp_avg_block_sem);
-		}
-		else
-		{
-			temp_data_index++;
-		}
-
-		k_msleep(SLEEP_TIME_MS);
-	}
-}
-
-void temp_avg_thread_cb(void)
-{
-	uint32_t moving_average_raw_temp = 0;
-	uint32_t compensated_temperature = 0;
-	double old_temperature_fahrenheit = 0;
-	double new_temperature_fahrenheit = 0;
-
-	// Block until signaled by temp_read_thread_cb()
-	k_sem_take(&temp_avg_block_sem, K_FOREVER);
-
-	while(1)
-	{
-		old_temperature_fahrenheit = new_temperature_fahrenheit;
-
-		// Find moving average
-		for( uint8_t temp_index = 0; temp_index < TEMP_DATA_QUEUE_MAX; temp_index++)
-		{
-			moving_average_raw_temp += temp_data_queue[temp_index];
-		}
-		moving_average_raw_temp /= TEMP_DATA_QUEUE_MAX;
-
-
-		// Fixup the raw data using calibration values. Convert to farenheit
-		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, moving_average_raw_temp);
-		new_temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
-
-		// Find the difference and check the threshold.
-		if(fabs(new_temperature_fahrenheit - old_temperature_fahrenheit) >= TEMP_DIFF_PN_THRESHOLD)
-		{
-			// There was a temperature change. Signal threads to run
-			k_sem_give(&temp_avg_led_block_sem);
-			k_sem_give(&temp_avg_console_block_sem);
-		}
-
-		k_msleep(SLEEP_TIME_MS);
-	}
-}
-
-void temp_avg_led_thread_cb(void)
-{
-	while(1)
-	{
-		// Block until signaled by temp_avg_thread_cb()
-		k_sem_take(&temp_avg_led_block_sem, K_FOREVER);
-
-		gpio_pin_set_dt(&temp_change_led, 1);
-
-		k_msleep(2000);
-
-		gpio_pin_set_dt(&temp_change_led, 0);
-	}
-}
-
-void temp_avg_console_thread_cb(void)
-{
-	int ret = 0;
-	char temp_change_msg[] = {"The temperature has changed!\r\n"};
-
-	while(1)
-	{
-		// Block until signaled by temp_avg_thread_cb()
-		k_sem_take(&temp_avg_console_block_sem, K_FOREVER);
-
-		ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US);
-		if(ret < 0)
-		{
-			LOG_ERR("Failed to transmit message to UART\r\n");
-		}
-	}
-}
+	uint16_t dig_t1;
+	int16_t dig_t2;
+	int16_t dig_t3;
+} bme_comp_data;
 
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
@@ -178,7 +52,7 @@ static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(TEMP_PAUSE
 // Communication interfaces
 // Interface for communicating over I2C
 #define TEMP_SENSOR DT_ALIAS(temp-sensor)
-static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(TEMP_SENSOR, i2c)
+static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(TEMP_SENSOR, i2c);
 
 // Interface for communicating over UART
 #define CONSOLE_UART DT_ALIAS(console-uart)
@@ -187,22 +61,8 @@ static const struct device* temperature_console_interface = DEVICE_DT_GET(CONSOL
 // Interrupt for pausing temp sensor reading
 static struct gpio_callback temperature_pause_cb_data;
 
-// Temperature pause callback
-// Toggles reading the temperature. Press to pause. Press again to resume
-static bool temp_read_resume = true;
-
-void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
-{
-	// Signal the reading thread to resume
-	if(temp_read_resume)
-	{
-		k_sem_give(&temp_read_block_sem);
-	}
-	temp_read_resume = !temp_read_resume;
-}
-
 // UART event handler for writing to the console
-static void temperature_uart_console_cb(const struct *dev, struct uart_event *evt, void *user_data)
+static void temperature_uart_console_cb(const struct device* dev, struct uart_event *evt, void *user_data)
 {
 	switch(evt->type)
 	{
@@ -248,30 +108,6 @@ static void temperature_uart_console_cb(const struct *dev, struct uart_event *ev
 		}
 	}
 }
-
-// Borrowed from previous lessons 
-// BME280 I2C device addresses and register offsets
-#define CTRLMEAS_REG 	0xF4
-#define CALIB00_REG  	0x88
-#define ID_REG			0xD0
-#define TEMPMSB_REG		0xFA
-
-// BME280 constants
-#define CHIP_ID  0x60
-//#define SENSOR_CONFIG_VALUE 0x93
-#define SENSOR_CONFIG_TEMP_OVERSAMP_8 0b100'000'00
-#define SENSOR_CONFIG_PRESS_OVERSAMP_8 0b000'100'00
-#define SENSOR_CONFIG_NORMAL_MODE 0b000'000'11
-
-// Compensation values for obtaining true values
-// These are fixed in NVM at production time
-// Unsigned, signed, signed
-struct bme280_compensation_data 
-{
-	uint16_t dig_t1;
-	int16_t dig_t2;
-	int16_t dig_t3;
-} bme_comp_data;
 
 // Calibration data - use to calibrate raw readings from sensor
 // Use BEFORE bme280_fixup_raw_temp()
@@ -353,6 +189,175 @@ int init_bme280(void)
 	return 0;
 }
 
+// Threads for handling reading the temp, averaging, setting led, and writing to console
+#define STACK_SIZE 1024
+
+// Thread priorities
+#define TEMP_READ_THREAD_PRI 1
+#define TEMP_AVG_THREAD_PRI 2
+#define TEMP_AVG_LED_THREAD_PRI 3
+#define TEMP_AVG_CONSOLE_THREAD_PRI 4
+
+// Thread sleep times
+#define SLEEP_TIME_MS 100
+
+// Thread callback forward declarations
+void temp_read_thread_cb(void);
+void temp_avg_thread_cb(void);
+void temp_avg_led_thread_cb(void);
+void temp_avg_console_thread_cb(void);
+
+K_THREAD_DEFINE(temp_read_thread, STACK_SIZE, temp_read_thread_cb, 
+					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, 0);
+K_THREAD_DEFINE(temp_avg_thread, STACK_SIZE, temp_avg_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, 0);
+K_THREAD_DEFINE(temp_avg_led_thread, STACK_SIZE, temp_avg_led_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, 0);
+K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, 0);
+
+// Blocking semaphores
+K_SEM_DEFINE(temp_read_block_sem, 0, 1);
+K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
+K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1);
+K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
+
+// Queue for temperature data. The index will wrap around
+#define TEMP_DATA_QUEUE_MAX 10
+#define TEMP_DATA_QUEUE_MIN 0
+#define TEMP_DIFF_PN_THRESHOLD 0.5
+static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
+static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
+
+// Thread callbacks
+// Toggles reading the temperature. Press to pause. Press again to resume
+static bool temp_read_resume = true;
+void temp_read_thread_cb(void)
+{
+	int ret = 0;
+	uint8_t raw_temperature_value[3] = {0};
+
+	while (1) 
+	{
+		// Pause button has been pressed. Block until the thread can resume
+		if(!temp_read_resume)
+		{
+			k_sem_take(&temp_read_block_sem, K_FOREVER);
+		}
+
+		// Grab the raw temperature data and order the bytes
+		ret = i2c_burst_read_dt(&temperature_sensor_interface, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
+
+		if (ret != 0) {
+			LOG_WARN("Failed to read register %x \n", TEMPMSB_REG);
+			k_msleep(SLEEP_TIME_MS);
+			continue;
+		}
+
+		// Add the raw temperature data to the queue and fix the index
+		temp_data_queue[temp_data_index % TEMP_DATA_QUEUE_MAX] = (raw_temperature_value[0] << 12) | (raw_temperature_value[1] << 4) | ((raw_temperature_value[2] >> 4) & 0x0F);
+		
+		if(temp_data_index >= (TEMP_DATA_QUEUE_MAX - 1))
+		{
+			temp_data_index = TEMP_DATA_QUEUE_MIN;
+
+			// Signal the averaging thread to start running
+			// This just has to happen once. 
+			k_sem_give(&temp_avg_block_sem);
+		}
+		else
+		{
+			temp_data_index++;
+		}
+
+		k_msleep(SLEEP_TIME_MS);
+	}
+}
+
+void temp_avg_thread_cb(void)
+{
+	uint32_t moving_average_raw_temp = 0;
+	uint32_t compensated_temperature = 0;
+	double old_temperature_fahrenheit = 0;
+	double new_temperature_fahrenheit = 0;
+
+	// Block until signaled by temp_read_thread_cb()
+	k_sem_take(&temp_avg_block_sem, K_FOREVER);
+
+	while(1)
+	{
+		// Reset the average and update the old temperature value
+		moving_average_raw_temp = 0;
+		old_temperature_fahrenheit = new_temperature_fahrenheit;
+
+		// Find moving average
+		for( uint8_t temp_index = 0; temp_index < TEMP_DATA_QUEUE_MAX; temp_index++)
+		{
+			moving_average_raw_temp += temp_data_queue[temp_index];
+		}
+		moving_average_raw_temp /= TEMP_DATA_QUEUE_MAX;
+
+
+		// Fixup the raw data using calibration values. Convert to farenheit
+		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, moving_average_raw_temp);
+		new_temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
+
+		// Find the difference and check the threshold.
+		if(fabs(new_temperature_fahrenheit - old_temperature_fahrenheit) >= TEMP_DIFF_PN_THRESHOLD)
+		{
+			// There was a temperature change. Signal threads to run
+			k_sem_give(&temp_avg_led_block_sem);
+			k_sem_give(&temp_avg_console_block_sem);
+		}
+
+		k_msleep(SLEEP_TIME_MS);
+	}
+}
+
+void temp_avg_led_thread_cb(void)
+{
+	while(1)
+	{
+		// Block until signaled by temp_avg_thread_cb()
+		k_sem_take(&temp_avg_led_block_sem, K_FOREVER);
+
+		gpio_pin_set_dt(&temp_change_led, 1);
+
+		k_msleep(2000);
+
+		gpio_pin_set_dt(&temp_change_led, 0);
+	}
+}
+
+void temp_avg_console_thread_cb(void)
+{
+	int ret = 0;
+	char temp_change_msg[] = {"The temperature has changed!\r\n"};
+
+	while(1)
+	{
+		// Block until signaled by temp_avg_thread_cb()
+		k_sem_take(&temp_avg_console_block_sem, K_FOREVER);
+
+		ret = uart_tx(temperature_console_interface, temp_change_msg, sizeof(temp_change_msg), SYS_FOREVER_US);
+		if(ret < 0)
+		{
+			LOG_ERR("Failed to transmit message to UART\r\n");
+		}
+	}
+}
+
+// Temperature pause callback
+void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
+{
+	// Signal the reading thread to resume
+	if(temp_read_resume)
+	{
+		k_sem_give(&temp_read_block_sem);
+	}
+	temp_read_resume = !temp_read_resume;
+}
+
 int init_uart_console(void)
 {
 	int ret = 0;
@@ -371,7 +376,7 @@ int init_uart_console(void)
 	}
 
 	uint8_t tx_buf[] = {"UART callback attachment successful\n\r"};
-	ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US)
+	ret = uart_tx(temperature_console_interface, tx_buf, sizeof(tx_buf), SYS_FOREVER_US);
 	if(ret < 0)
 	{
 		LOG_ERR("Failed to transmit message to UART\n");
@@ -385,7 +390,7 @@ int init_temp_change_led(void)
 {
 	int ret = 0;
 
-	ret = gpio_is_ready_dt(temp_change_led.port);
+	ret = gpio_is_ready_dt(&temp_change_led.port);
 	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the GPIO\n");
@@ -406,7 +411,7 @@ int init_temp_pause_button(void)
 {
 	int ret = 0;
 
-	ret = gpio_is_ready_dt(pause_read_button.port);
+	ret = gpio_is_ready_dt(&pause_read_button.port);
 	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the GPIO\n");

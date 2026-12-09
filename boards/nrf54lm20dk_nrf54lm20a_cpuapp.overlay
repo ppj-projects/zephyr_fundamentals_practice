@@ -15,7 +15,7 @@
  /* Devicetree Overlay entry for UART console */
  /* Disable 20 that's attached to the debug console by default */
  &uart20 {
-	status = "disable";
+	status = "disabled";
  };
 
  &uart21 {
@@ -43,7 +43,7 @@
 				<NRF_PSEL(UART_RTS, 1, 18)>,
 				<NRF_PSEL(UART_CTS, 1, 19)>;
 			low-power-enable;
-		}
+		};
 		group2 {
 			psels = <NRF_PSEL(UART_TX, 1, 16)>;
 			low-power-enable;
