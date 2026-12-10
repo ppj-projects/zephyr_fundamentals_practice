@@ -41,6 +41,18 @@ struct bme280_compensation_data
 	int16_t dig_t3;
 } bme_comp_data;
 
+// Threads for handling reading the temp, averaging, setting led, and writing to console
+#define STACK_SIZE 1024
+
+// Thread priorities
+#define TEMP_READ_THREAD_PRI 1
+#define TEMP_AVG_THREAD_PRI 2
+#define TEMP_AVG_LED_THREAD_PRI 3
+#define TEMP_AVG_CONSOLE_THREAD_PRI 4
+
+// Thread sleep times
+#define SLEEP_TIME_MS 100
+
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
 static const struct gpio_dt_spec temp_change_led = GPIO_DT_SPEC_GET(TEMP_NOTIF_LED, gpios);
@@ -189,33 +201,6 @@ int init_bme280(void)
 	return 0;
 }
 
-// Threads for handling reading the temp, averaging, setting led, and writing to console
-#define STACK_SIZE 1024
-
-// Thread priorities
-#define TEMP_READ_THREAD_PRI 1
-#define TEMP_AVG_THREAD_PRI 2
-#define TEMP_AVG_LED_THREAD_PRI 3
-#define TEMP_AVG_CONSOLE_THREAD_PRI 4
-
-// Thread sleep times
-#define SLEEP_TIME_MS 100
-
-// Thread callback forward declarations
-void temp_read_thread_cb(void);
-void temp_avg_thread_cb(void);
-void temp_avg_led_thread_cb(void);
-void temp_avg_console_thread_cb(void);
-
-K_THREAD_DEFINE(temp_read_thread, STACK_SIZE, temp_read_thread_cb, 
-					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_thread, STACK_SIZE, temp_avg_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_led_thread, STACK_SIZE, temp_avg_led_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, 0);
-K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, 0);
-
 // Blocking semaphores
 K_SEM_DEFINE(temp_read_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
@@ -346,6 +331,15 @@ void temp_avg_console_thread_cb(void)
 		}
 	}
 }
+
+K_THREAD_DEFINE(temp_read_thread, STACK_SIZE, temp_read_thread_cb, 
+					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, K_FOREVER);
+K_THREAD_DEFINE(temp_avg_thread, STACK_SIZE, temp_avg_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, K_FOREVER);
+K_THREAD_DEFINE(temp_avg_led_thread, STACK_SIZE, temp_avg_led_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, K_FOREVER);
+K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb, 
+					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, K_FOREVER);
 
 // Temperature pause callback
 void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
@@ -479,6 +473,12 @@ int main(void)
 		LOG_ERR("Failed to initialize console\r\n");
 		return -1;
 	}
+
+	// Start threads now that resources are initialized
+	k_thread_start(temp_read_thread);
+	k_thread_start(temp_avg_thread);
+	k_thread_start(temp_avg_led_thread);
+	k_thread_start(temp_avg_console_thread);
 
 	return 0;
 }
