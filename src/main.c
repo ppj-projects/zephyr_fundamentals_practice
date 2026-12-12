@@ -27,9 +27,9 @@ LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INF);
 // BME280 constants
 #define CHIP_ID  0x60
 //#define SENSOR_CONFIG_VALUE 0x93
-#define SENSOR_CONFIG_TEMP_OVERSAMP_8 0b100'000'00
-#define SENSOR_CONFIG_PRESS_OVERSAMP_8 0b000'100'00
-#define SENSOR_CONFIG_NORMAL_MODE 0b000'000'11
+#define SENSOR_CONFIG_TEMP_OVERSAMP_8 0b10000000
+#define SENSOR_CONFIG_PRESS_OVERSAMP_8 0b00010000
+#define SENSOR_CONFIG_NORMAL_MODE 0b00000011
 
 // Compensation values for obtaining true values
 // These are fixed in NVM at production time
@@ -54,20 +54,20 @@ struct bme280_compensation_data
 #define SLEEP_TIME_MS 100
 
 // LED node identifier
-#define TEMP_NOTIF_LED DT_ALIAS(temp-notif-led)
+#define TEMP_NOTIF_LED DT_ALIAS(temp_notif_led)
 static const struct gpio_dt_spec temp_change_led = GPIO_DT_SPEC_GET(TEMP_NOTIF_LED, gpios);
 
 // Button node identifier
-#define TEMP_PAUSE_BUTTON DT_ALIAS(temp-pause-button)
+#define TEMP_PAUSE_BUTTON DT_ALIAS(temp_pause_button)
 static const struct gpio_dt_spec pause_read_button = GPIO_DT_SPEC_GET(TEMP_PAUSE_BUTTON, gpios);
 
 // Communication interfaces
 // Interface for communicating over I2C
-#define TEMP_SENSOR DT_ALIAS(temp-sensor)
-static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(TEMP_SENSOR, i2c);
+#define TEMP_SENSOR DT_ALIAS(temp_sensor)
+static const struct i2c_dt_spec temperature_sensor_interface = I2C_DT_SPEC_GET(TEMP_SENSOR);
 
 // Interface for communicating over UART
-#define CONSOLE_UART DT_ALIAS(console-uart)
+#define CONSOLE_UART DT_ALIAS(console_uart)
 static const struct device* temperature_console_interface = DEVICE_DT_GET(CONSOLE_UART);
 
 // Interrupt for pausing temp sensor reading
@@ -115,7 +115,7 @@ static void temperature_uart_console_cb(const struct device* dev, struct uart_ev
 		}
 		default:
 		{
-			LOG_WARN("How did we end up here?\n");
+			LOG_WRN("How did we end up here?\n");
 			break;
 		}
 	}
@@ -234,7 +234,7 @@ void temp_read_thread_cb(void)
 		ret = i2c_burst_read_dt(&temperature_sensor_interface, TEMPMSB_REG, raw_temperature_value, sizeof(raw_temperature_value));
 
 		if (ret != 0) {
-			LOG_WARN("Failed to read register %x \n", TEMPMSB_REG);
+			LOG_WRN("Failed to read register %x \n", TEMPMSB_REG);
 			k_msleep(SLEEP_TIME_MS);
 			continue;
 		}
@@ -333,13 +333,13 @@ void temp_avg_console_thread_cb(void)
 }
 
 K_THREAD_DEFINE(temp_read_thread, STACK_SIZE, temp_read_thread_cb, 
-					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, K_FOREVER);
+					NULL, NULL, NULL, TEMP_READ_THREAD_PRI, 0, SYS_FOREVER_MS );
 K_THREAD_DEFINE(temp_avg_thread, STACK_SIZE, temp_avg_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, K_FOREVER);
+					NULL, NULL, NULL, TEMP_AVG_THREAD_PRI, 0, SYS_FOREVER_MS );
 K_THREAD_DEFINE(temp_avg_led_thread, STACK_SIZE, temp_avg_led_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, K_FOREVER);
+					NULL, NULL, NULL, TEMP_AVG_LED_THREAD_PRI, 0, SYS_FOREVER_MS );
 K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb, 
-					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, K_FOREVER);
+					NULL, NULL, NULL, TEMP_AVG_CONSOLE_THREAD_PRI, 0, SYS_FOREVER_MS );
 
 // Temperature pause callback
 void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
@@ -384,7 +384,7 @@ int init_temp_change_led(void)
 {
 	int ret = 0;
 
-	ret = gpio_is_ready_dt(&temp_change_led.port);
+	ret = gpio_is_ready_dt(&temp_change_led);
 	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the GPIO\n");
@@ -405,7 +405,7 @@ int init_temp_pause_button(void)
 {
 	int ret = 0;
 
-	ret = gpio_is_ready_dt(&pause_read_button.port);
+	ret = gpio_is_ready_dt(&pause_read_button);
 	if(!ret)
 	{
 		LOG_ERR("Failed to initialize the GPIO\n");
