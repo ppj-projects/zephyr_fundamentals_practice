@@ -4,6 +4,12 @@
 
  // Creating new aliases for this project
  / {
+
+	chosen {
+		zephyr,console = &uart21;
+		zephyr,shell-uart = &uart21;
+       };
+
 	aliases {
 		temp-notif-led = &led3;
 		temp-pause-button = &button3;
