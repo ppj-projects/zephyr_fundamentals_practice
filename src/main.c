@@ -55,6 +55,8 @@ struct bme280_compensation_data
 
 // Thread sleep times
 #define SLEEP_TIME_MS 100
+#define TWO_SECONDS_IN_MS 2000
+#define TEMP_LED_NOTIFICATION_TIME (TWO_SECONDS_IN_MS/SLEEP_TIME_MS)
 
 // LED node identifier
 #define TEMP_NOTIF_LED DT_ALIAS(temp_notif_led)
@@ -184,7 +186,7 @@ K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
 // Queue for temperature data. The index will wrap around
 #define TEMP_DATA_QUEUE_MAX 10
 #define TEMP_DATA_QUEUE_MIN 0
-#define TEMP_DIFF_PN_THRESHOLD 0.1
+#define TEMP_DIFF_PN_THRESHOLD 0.01
 static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
 static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
 
@@ -240,6 +242,7 @@ void temp_avg_thread_cb(void)
 	double old_temperature_fahrenheit = 0;
 	double new_temperature_fahrenheit = 0;
 	double temperature_change_diff = 0;
+	int temp_led_counter = TEMP_LED_NOTIFICATION_TIME;
 
 	// Block until signaled by temp_read_thread_cb()
 	k_sem_take(&temp_avg_block_sem, K_FOREVER);
@@ -263,11 +266,18 @@ void temp_avg_thread_cb(void)
 		new_temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
 		temperature_change_diff = fabs(new_temperature_fahrenheit - old_temperature_fahrenheit);
 
+		// Increment temp led task notification counter
+		temp_led_counter++;
+
 		// Find the difference and check the threshold.
 		if(temperature_change_diff >= TEMP_DIFF_PN_THRESHOLD)
 		{
 			// There was a temperature change. Signal threads to run
-			k_sem_give(&temp_avg_led_block_sem);
+			if(temp_led_counter >= TEMP_LED_NOTIFICATION_TIME)
+			{
+				k_sem_give(&temp_avg_led_block_sem);
+				temp_led_counter = 0;
+			}
 			k_sem_give(&temp_avg_console_block_sem);
 		}
 
