@@ -17,6 +17,9 @@
 // Register for logging
 LOG_MODULE_REGISTER(fundamentals_practice, LOG_LEVEL_INF);
 
+// // Set to enable some debug. Just to silence some prints that aren't necessary
+// #define UART_CONSOLE_DEBUG_EN 1
+
 // Borrowed from previous lessons 
 // BME280 I2C device addresses and register offsets
 #define CTRLMEAS_REG 	0xF4
@@ -80,42 +83,58 @@ static void temperature_uart_console_cb(const struct device* dev, struct uart_ev
 	{
 		case UART_TX_DONE:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_INF("Transmission complete!\n");
+#endif
 			break;
 		}
 		case UART_TX_ABORTED:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_ERR("Transmission aborted\n");
+#endif
 			break;
 		}
 		case UART_RX_RDY:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_INF("Not expecting data in for this application\n");
+#endif
 			break;
 		}
 		case UART_RX_BUF_REQUEST:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_INF("Not expecting data in for this application\n");
+#endif
 			break;
 		}
 		case UART_RX_BUF_RELEASED:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_ERR("Buffer released\n");
+#endif
 			break;
 		}
 		case UART_RX_DISABLED:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_INF("Not expecting data in for this application\n");
+#endif
 			break;
 		}
 		case UART_RX_STOPPED:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_INF("Not expecting data in for this application\n");
+#endif
 			break;
 		}
 		default:
 		{
+#ifdef UART_CONSOLE_DEBUG_EN
 			LOG_WRN("How did we end up here?\n");
+#endif
 			break;
 		}
 	}
@@ -156,51 +175,6 @@ static int32_t bme280_fixup_raw_temp(struct bme280_compensation_data *data, int3
 	return ((var1 + var2) * 5 + 128) >> 8;
 }
 
-// Init functions
-int init_bme280(void)
-{
-	// Check if I2C bus is ready
-	if(!device_is_ready(temperature_sensor_interface.bus))
-	{
-		LOG_ERR("I2c bus %s is not ready!\n\r", temperature_sensor_interface.bus->name);
-		return -1;
-	}
-
-	// Verify IC by checking it's ID
-	uint8_t bme280_id = 0;
-	uint8_t bme280_id_reg[] = {ID_REG};
-
-	int ret = i2c_write_read_dt(&temperature_sensor_interface, bme280_id_reg, sizeof(bme280_id_reg), &bme280_id, sizeof(bme280_id));
-
-	if(ret != 0)
-	{
-		LOG_ERR("Failed to read register %x \n", bme280_id_reg[0]);
-		return -1;
-	}
-	if(bme280_id != CHIP_ID)
-	{
-		LOG_ERR("Invalid chip id! %x \n", bme280_id);
-		return -1;
-	}
-	
-	// Get calibration values
-	bme280_get_compensation_data(&temperature_sensor_interface, &bme_comp_data);
-
-	// Reduce noise. Set temperature and pressure data to oversampling x8
-	// Change from default sleep mode to normal mode for continuous readings
-	uint8_t sensor_config[] = {CTRLMEAS_REG, 
-		(SENSOR_CONFIG_TEMP_OVERSAMP_8 | SENSOR_CONFIG_PRESS_OVERSAMP_8 | SENSOR_CONFIG_NORMAL_MODE)};
-
-	ret = i2c_write_dt(&temperature_sensor_interface, sensor_config, sizeof(sensor_config));
-
-	if (ret != 0) {
-		LOG_ERR("Failed to write register %x \n", sensor_config[0]);
-		return -1;
-	}
-
-	return 0;
-}
-
 // Blocking semaphores
 K_SEM_DEFINE(temp_read_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
@@ -210,7 +184,7 @@ K_SEM_DEFINE(temp_avg_console_block_sem, 0, 1);
 // Queue for temperature data. The index will wrap around
 #define TEMP_DATA_QUEUE_MAX 10
 #define TEMP_DATA_QUEUE_MIN 0
-#define TEMP_DIFF_PN_THRESHOLD 0.5
+#define TEMP_DIFF_PN_THRESHOLD 0.1
 static uint32_t temp_data_queue[TEMP_DATA_QUEUE_MAX];
 static uint8_t temp_data_index = TEMP_DATA_QUEUE_MIN;
 
@@ -265,6 +239,7 @@ void temp_avg_thread_cb(void)
 	uint32_t compensated_temperature = 0;
 	double old_temperature_fahrenheit = 0;
 	double new_temperature_fahrenheit = 0;
+	double temperature_change_diff = 0;
 
 	// Block until signaled by temp_read_thread_cb()
 	k_sem_take(&temp_avg_block_sem, K_FOREVER);
@@ -286,9 +261,10 @@ void temp_avg_thread_cb(void)
 		// Fixup the raw data using calibration values. Convert to farenheit
 		compensated_temperature = bme280_fixup_raw_temp(&bme_comp_data, moving_average_raw_temp);
 		new_temperature_fahrenheit = ((double)compensated_temperature / 100.0) * 1.8 + 32.0;
+		temperature_change_diff = fabs(new_temperature_fahrenheit - old_temperature_fahrenheit);
 
 		// Find the difference and check the threshold.
-		if(fabs(new_temperature_fahrenheit - old_temperature_fahrenheit) >= TEMP_DIFF_PN_THRESHOLD)
+		if(temperature_change_diff >= TEMP_DIFF_PN_THRESHOLD)
 		{
 			// There was a temperature change. Signal threads to run
 			k_sem_give(&temp_avg_led_block_sem);
@@ -344,12 +320,58 @@ K_THREAD_DEFINE(temp_avg_console_thread, STACK_SIZE, temp_avg_console_thread_cb,
 // Temperature pause callback
 void temperature_pause_cb(const struct device* dev, struct gpio_callback* cb, uint32_t pins)
 {
+	temp_read_resume = !temp_read_resume;
+
 	// Signal the reading thread to resume
 	if(temp_read_resume)
 	{
 		k_sem_give(&temp_read_block_sem);
 	}
-	temp_read_resume = !temp_read_resume;
+}
+
+// Init functions
+int init_bme280(void)
+{
+	// Check if I2C bus is ready
+	if(!device_is_ready(temperature_sensor_interface.bus))
+	{
+		LOG_ERR("I2c bus %s is not ready!\n\r", temperature_sensor_interface.bus->name);
+		return -1;
+	}
+
+	// Verify IC by checking it's ID
+	uint8_t bme280_id = 0;
+	uint8_t bme280_id_reg[] = {ID_REG};
+
+	int ret = i2c_write_read_dt(&temperature_sensor_interface, bme280_id_reg, sizeof(bme280_id_reg), &bme280_id, sizeof(bme280_id));
+
+	if(ret != 0)
+	{
+		LOG_ERR("Failed to read register %x \n", bme280_id_reg[0]);
+		return -1;
+	}
+	if(bme280_id != CHIP_ID)
+	{
+		LOG_ERR("Invalid chip id! %x \n", bme280_id);
+		return -1;
+	}
+	
+	// Get calibration values
+	bme280_get_compensation_data(&temperature_sensor_interface, &bme_comp_data);
+
+	// Reduce noise. Set temperature and pressure data to oversampling x8
+	// Change from default sleep mode to normal mode for continuous readings
+	uint8_t sensor_config[] = {CTRLMEAS_REG, 
+		(SENSOR_CONFIG_TEMP_OVERSAMP_8 | SENSOR_CONFIG_PRESS_OVERSAMP_8 | SENSOR_CONFIG_NORMAL_MODE)};
+
+	ret = i2c_write_dt(&temperature_sensor_interface, sensor_config, sizeof(sensor_config));
+
+	if (ret != 0) {
+		LOG_ERR("Failed to write register %x \n", sensor_config[0]);
+		return -1;
+	}
+
+	return 0;
 }
 
 int init_uart_console(void)
@@ -391,7 +413,7 @@ int init_temp_change_led(void)
 		return -1;
 	}
 
-	ret = gpio_pin_configure_dt(&temp_change_led, GPIO_OUTPUT | GPIO_ACTIVE_LOW);
+	ret = gpio_pin_configure_dt(&temp_change_led, GPIO_OUTPUT | GPIO_ACTIVE_HIGH);
 	if(ret < 0)
 	{
 		LOG_ERR("Failed to configure GPIO to output\n");
