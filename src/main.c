@@ -178,6 +178,7 @@ static int32_t bme280_fixup_raw_temp(struct bme280_compensation_data *data, int3
 }
 
 // Blocking semaphores
+K_MUTEX_DEFINE(temp_data_queue_mutex);
 K_SEM_DEFINE(temp_read_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_block_sem, 0, 1);
 K_SEM_DEFINE(temp_avg_led_block_sem, 0, 1);
@@ -216,7 +217,9 @@ void temp_read_thread_cb(void)
 		}
 
 		// Add the raw temperature data to the queue and fix the index
+		k_mutex_lock(&temp_data_queue_mutex, K_FOREVER);
 		temp_data_queue[temp_data_index % TEMP_DATA_QUEUE_MAX] = (raw_temperature_value[0] << 12) | (raw_temperature_value[1] << 4) | ((raw_temperature_value[2] >> 4) & 0x0F);
+		k_mutex_unlock(&temp_data_queue_mutex);
 		
 		if(temp_data_index >= (TEMP_DATA_QUEUE_MAX - 1))
 		{
@@ -254,10 +257,12 @@ void temp_avg_thread_cb(void)
 		old_temperature_fahrenheit = new_temperature_fahrenheit;
 
 		// Find moving average
+		k_mutex_lock(&temp_data_queue_mutex, K_FOREVER);
 		for( uint8_t temp_index = 0; temp_index < TEMP_DATA_QUEUE_MAX; temp_index++)
 		{
 			moving_average_raw_temp += temp_data_queue[temp_index];
 		}
+		k_mutex_unlock(&temp_data_queue_mutex);
 		moving_average_raw_temp /= TEMP_DATA_QUEUE_MAX;
 
 
